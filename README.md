@@ -259,8 +259,28 @@ overrides and Shiprocket fulfilment modes, is in [`DEPLOYMENT.md`](DEPLOYMENT.md
 | `npm run test` | Run the Vitest suite once |
 | `npm run test:watch` | Watch mode |
 | `npm run test:coverage` | Coverage report (text + HTML) |
+| `npm run test:rules` | Firestore security-rules suite (needs the emulator running) |
 
 ## Testing
+
+```bash
+npm run test
+```
+
+Security rules have their own suite, which needs the emulator:
+
+```bash
+npx firebase emulators:start --only firestore --project demo-satvegik
+```
+
+```bash
+npm run test:rules
+```
+
+It asserts the ported RLS behaviour: anonymous reads of active products,
+inactive products hidden, cart and orders scoped to their owner, coupons and
+contact messages admin-only, checkout sessions server-only, and clients unable
+to create orders.
 
 Vitest with jsdom, globals enabled and `src/test/setup.js` as the setup file;
 `src/test/supabaseMock.js` stubs the Supabase client. Existing suites cover
@@ -336,6 +356,50 @@ admin_roles/{uid}  ->  { role: "admin" }
 
 The claim is applied on the next token refresh; `isCurrentUserAdmin` forces one,
 so the user does not need to sign out and back in.
+
+## Migrating from Supabase
+
+The `supabase/` directory is kept as the source of truth for the old schema and
+as the reference for these scripts. Run them in order.
+
+**1. Users first.** Firebase normally mints a new uid per user, which would
+orphan every `user_id` in orders, profiles and cart items. `importUsers` lets us
+set the uid explicitly, so each account keeps its Supabase uuid and all foreign
+keys stay valid. Supabase stores bcrypt hashes, which Firebase imports directly,
+so existing passwords keep working.
+
+Export the auth table, which PostgREST does not expose:
+
+```bash
+psql "$DATABASE_URL" -At -c "select json_agg(row_to_json(u)) from (select id, email, encrypted_password, email_confirmed_at, phone, raw_user_meta_data, created_at from auth.users) u;" > users.json
+```
+
+```bash
+GOOGLE_APPLICATION_CREDENTIALS=./service-account.json node scripts/migrate-users.mjs users.json --dry-run
+```
+
+**2. Then the data.** Document ids reuse the Postgres uuids, and the relational
+tables fan out into the subcollections the app reads.
+
+```bash
+SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... GOOGLE_APPLICATION_CREDENTIALS=./service-account.json node scripts/migrate-to-firestore.mjs --dry-run
+```
+
+Both scripts take `--dry-run`; the data one also takes `--only=products,orders`.
+Deploy functions before migrating, so `syncAdminClaim` catches the `admin_roles`
+writes and grants the admin claims.
+
+### Seeding a fresh project instead
+
+To get the storefront working without migrating anything:
+
+```bash
+GOOGLE_APPLICATION_CREDENTIALS=./service-account.json node scripts/seed-firestore.mjs
+```
+
+This writes the 3 categories and 6 products from `scripts/seed-data.json`,
+extracted from the original `supabase/seed.sql`. It is idempotent — documents are
+keyed by slug.
 
 ## Design system
 

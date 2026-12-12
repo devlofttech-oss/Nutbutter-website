@@ -1,0 +1,246 @@
+{
+  "categories": [
+    {
+      "name": "Classic Butter",
+      "slug": "classic-butter",
+      "description": "Everyday nut butters made with familiar, deeply roasted nuts.",
+      "sort_order": 10
+    },
+    {
+      "name": "Smooth Spreads",
+      "slug": "smooth-spreads",
+      "description": "Velvety spreads with a naturally sweet finish.",
+      "sort_order": 20
+    },
+    {
+      "name": "Exotic Blends",
+      "slug": "exotic-blends",
+      "description": "Small-batch blends made from rarer nuts and richer profiles.",
+      "sort_order": 30
+    }
+  ],
+  "products": [
+    {
+      "category_slug": "classic-butter",
+      "sku": "ANC-ALM-200",
+      "slug": "almond-butter",
+      "name": "Almond Butter",
+      "description": "Smooth stone-ground roasted almonds, rich in Vitamin E.",
+      "ingredients": [
+        "Slow-roasted almonds",
+        "Himalayan sea salt"
+      ],
+      "nutrition": {
+        "protein": "6g",
+        "healthy_fats": "14g",
+        "fiber": "4g",
+        "calories": "190"
+      },
+      "image_url": "https://lh3.googleusercontent.com/aida-public/AB6AXuDyBN-Z0Mjeayngib0w9mfW_781jpv6wFtLVhons8uN4-dX8cB34oljEiodmF4CPmIuaoZXOHvUWVgQ-3m-edI8CXn4MOHh2KUvvMtVmyyfwamwNT19uPRJowmctiD7Quxa4deJ0ZZtRx_Xkhx1c1d_f1vH1pR7LcWldW7gKqzI77F7TdN0vv9VViQ9gbxOTj6ALWDiKky2_0VoBoZIruzLCceWooJyCRAE1sxfZpeyFoqE3CsWn9ii_0ktI9HqPBT8DtD7Nhdj490",
+      "price": 549.0,
+      "weight_grams": 200,
+      "variants": [
+        {
+          "label": "200g",
+          "price": 549
+        }
+      ],
+      "stock_quantity": 48,
+      "is_featured": true,
+      "badge": "Bestseller",
+      "badge_style": "bg-black/20 backdrop-blur-md text-white",
+      "rating": 4.9,
+      "reviews_count": 124,
+      "search_keywords": [
+        "almond",
+        "classic",
+        "protein"
+      ]
+    },
+    {
+      "category_slug": "smooth-spreads",
+      "sku": "ANC-CAS-200",
+      "slug": "cashew-butter",
+      "name": "Cashew Butter",
+      "description": "Creamy texture with a naturally sweet hint.",
+      "ingredients": [
+        "Roasted cashews",
+        "Himalayan sea salt"
+      ],
+      "nutrition": {
+        "protein": "5g",
+        "healthy_fats": "13g",
+        "fiber": "2g",
+        "calories": "185"
+      },
+      "image_url": "https://lh3.googleusercontent.com/aida-public/AB6AXuDF9FrD0JlDNJbalfOjmX--iquz5p3MwTsT7ydZeQ5Ekt9KgeTQo0m4zFagxdA2PINFiQexcNoGFggWMTfk-sTNEQfUY5dCd4HWzk-2zkEnrPrg_HV0pbIbhQcb7ONRWxamheP5fBxXD8Ue_6_DZS_A10807yY1LuoOwbpHT3FrOTgZkR2DH_LAGwGu03e6pQmE6WrmUrL9tyTEb_OTdHSqrRuopc0uR8sLwKg3wXNk0ebc6DcczBoeYlNVkt2AQLJxUVo7Gkxrxho",
+      "price": 699.0,
+      "weight_grams": 200,
+      "variants": [
+        {
+          "label": "200g",
+          "price": 699
+        }
+      ],
+      "stock_quantity": 36,
+      "is_featured": true,
+      "badge": "Velvety Smooth",
+      "badge_style": "bg-black/20 backdrop-blur-md text-white",
+      "rating": 4.8,
+      "reviews_count": 98,
+      "search_keywords": [
+        "cashew",
+        "smooth",
+        "sweet"
+      ]
+    },
+    {
+      "category_slug": "classic-butter",
+      "sku": "ANC-PEA-200",
+      "slug": "peanut-butter",
+      "name": "Peanut Butter",
+      "description": "Extra crunchy, dark roasted perfection.",
+      "ingredients": [
+        "Dark-roasted peanuts",
+        "Himalayan sea salt"
+      ],
+      "nutrition": {
+        "protein": "8g",
+        "healthy_fats": "16g",
+        "fiber": "3g",
+        "calories": "205"
+      },
+      "image_url": "https://lh3.googleusercontent.com/aida-public/AB6AXuDfo-eScCAtiXawPnWNN5gOOZnw9U98Nb77m5tsohuoC3O4zYAkmKq9OW1CBx2CSMXANZKVbvcYw5jYXqf4MgZ1KxHgr_UC4k-NlkhqV7J8T07GTHPTz_Wr2c-2z9ClNWlpYZus16ZTTfJm3KzyARVybasWFnJV6P9wuwxkFhu_r6pGTZKIdxx_ZV74Y0nNq1EFhu_pu9nZEI6trrVsf7Jm_9NhFgG6XD9Jyx01W3CxDnHY3ocoBxQhVhUVEtwiF17IAjwVDLwY8rI",
+      "price": 349.0,
+      "weight_grams": 200,
+      "variants": [
+        {
+          "label": "200g",
+          "price": 349
+        }
+      ],
+      "stock_quantity": 72,
+      "is_featured": true,
+      "badge": "Classic",
+      "badge_style": "bg-black/20 backdrop-blur-md text-white",
+      "rating": 5.0,
+      "reviews_count": 215,
+      "search_keywords": [
+        "peanut",
+        "classic",
+        "crunchy"
+      ]
+    },
+    {
+      "category_slug": "exotic-blends",
+      "sku": "ANC-PIS-200",
+      "slug": "pistachio-butter",
+      "name": "Pistachio Butter",
+      "description": "Rare Iranian pistachios, lightly salted.",
+      "ingredients": [
+        "Pistachios",
+        "Himalayan sea salt"
+      ],
+      "nutrition": {
+        "protein": "6g",
+        "healthy_fats": "15g",
+        "fiber": "3g",
+        "calories": "198"
+      },
+      "image_url": "https://lh3.googleusercontent.com/aida-public/AB6AXuCXnP40_r4XU4i3NIAMoBRcyipbK7uibsWFZC7y9qqDNlYNeu0BEtA_sjfVzpnLoHCcCuvVqLnL83aqyJuuoiMNsw-st-B_5QtHM62dEBk64lc9dAOrTgxkAaGiUVlqbmeEqbCFuosQGv-KkjPe1DqDVLLNiubElw3nQr-y6lXkbU7S6pFZaPOfHGZEiRmOu97TYOknFe8HUaM8KhzurW9zYsnYz-PQPS8RWvV0LV6WXZAjSgdLn0MljlGvYPQT0wVgg-lQCqfQBeg",
+      "price": 1249.0,
+      "weight_grams": 200,
+      "variants": [
+        {
+          "label": "200g",
+          "price": 1249
+        }
+      ],
+      "stock_quantity": 14,
+      "is_featured": true,
+      "badge": "Limited Edition",
+      "badge_style": "bg-black/20 backdrop-blur-md text-white",
+      "rating": 4.9,
+      "reviews_count": 42,
+      "search_keywords": [
+        "pistachio",
+        "limited",
+        "exotic"
+      ]
+    },
+    {
+      "category_slug": "exotic-blends",
+      "sku": "ANC-WAL-200",
+      "slug": "walnut-butter",
+      "name": "Walnut Butter",
+      "description": "Omega-3 rich, earthy and deeply satisfying.",
+      "ingredients": [
+        "Roasted walnuts",
+        "Himalayan sea salt"
+      ],
+      "nutrition": {
+        "protein": "5g",
+        "healthy_fats": "18g",
+        "fiber": "2g",
+        "calories": "210"
+      },
+      "image_url": "https://lh3.googleusercontent.com/aida-public/AB6AXuC24uXEd6-l4vGGkedO1g6_vFxGsZlu0PmznLeVZUjZoQgI8cVbRBLocqhmrRalHJVVgmeLi5MHJn7_iPdDmpbUviBG01MD1JVrjSOnDA2DqfB1JjzJoGz7k7aUFqcKUxsuWmOYg9M_Hta0utV926GAaBzDuaRRc3eq_WsLfKQz6F3lUeImCF6hJrRNdWEaYdJGGQisCz7FrhhXPP6pyAiNPjit-QH_-WxfkvrsSad2-u--ATIS5_xqduyVoRgnCQZRTQcxFPNsVF4",
+      "price": 899.0,
+      "weight_grams": 200,
+      "variants": [
+        {
+          "label": "200g",
+          "price": 899
+        }
+      ],
+      "stock_quantity": 0,
+      "is_featured": false,
+      "badge": null,
+      "badge_style": null,
+      "rating": 0,
+      "reviews_count": 0,
+      "search_keywords": [
+        "walnut",
+        "omega",
+        "exotic"
+      ]
+    },
+    {
+      "category_slug": "classic-butter",
+      "sku": "ANC-HAZ-200",
+      "slug": "hazelnut-butter",
+      "name": "Hazelnut Butter",
+      "description": "Rich, toasty and naturally sweet hazelnut spread.",
+      "ingredients": [
+        "Roasted hazelnuts",
+        "Himalayan sea salt"
+      ],
+      "nutrition": {
+        "protein": "4g",
+        "healthy_fats": "17g",
+        "fiber": "3g",
+        "calories": "202"
+      },
+      "image_url": "https://lh3.googleusercontent.com/aida-public/AB6AXuAn1c-ltZ-IkHTsAk1o2OdREgzE25K15OHpdtfp4Kj10DBaXr0ng6i-Xez0JxxxPqwmi6jvp6BpdJLjj8l1ltwPa3am9Kp4DsAvmP9He-um91_ODiiV0ZRvx0obnqYF1kHX_yBhdFAvF8sdfh3CFQQCFcdoGzY810XlI_lrsHRZX5JlbB3RpDettcZ4QBZdWL4RUE5gE-tbDPzsJaDbhc8crlwKxbgSRCz900bkxY_5ETANb7igKbakecrJBRXbzaLQv9p9dDEv-nM",
+      "price": 799.0,
+      "weight_grams": 200,
+      "variants": [
+        {
+          "label": "200g",
+          "price": 799
+        }
+      ],
+      "stock_quantity": 28,
+      "is_featured": false,
+      "badge": "New",
+      "badge_style": "bg-secondary text-on-secondary",
+      "rating": 4.8,
+      "reviews_count": 31,
+      "search_keywords": [
+        "hazelnut",
+        "classic",
+        "new"
+      ]
+    }
+  ]
+}

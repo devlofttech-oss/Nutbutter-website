@@ -7,6 +7,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.js',
+    // test/firestore-rules.test.mjs drives the Firestore emulator directly and
+    // is run by `npm run test:rules`, not by vitest.
+    exclude: ['node_modules/**', 'dist/**', 'functions/**', 'test/**'],
     css: true,
     coverage: {
       reporter: ['text', 'html'],
