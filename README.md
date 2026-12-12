@@ -192,20 +192,26 @@ Database functions: `is_admin`, `create_profile_for_new_user`,
 (atomically validates and decrements inventory and creates exactly one order per
 checkout session), `refresh_product_review_stats`, `set_updated_at`.
 
-## Supabase Edge Functions
+## Cloud Functions
 
-| Function | Purpose |
-| --- | --- |
-| `create-checkout-session` | Builds a checkout session from the cart |
-| `create-phonepe-payment` | Starts a PhonePe payment |
-| `verify-phonepe-payment` | Verifies payment on return to the success page |
-| `phonepe-webhook` | Server-to-server payment confirmation |
-| `estimate-shipping` | Shiprocket shipping estimate by pincode |
-| `track-shipment` | Shipment tracking lookup |
-| `retry-failed-operations` | Cron-driven retry of failed payments, Shiprocket syncs and emails (`x-cron-secret` header) |
+| Function | Kind | Purpose |
+| --- | --- | --- |
+| `createCheckoutSession` | callable | Builds a checkout session from the cart |
+| `estimateShipping` | callable | Shiprocket shipping estimate by pincode |
+| `createPhonePePayment` | callable | Starts a PhonePe payment |
+| `verifyPhonePePayment` | callable | Verifies payment on return to the success page |
+| `phonePeWebhook` | HTTP | Server-to-server payment confirmation (signed body) |
+| `trackShipment` | callable | Shipment tracking lookup |
+| `retryFailedOperations` | scheduled | Every 15 minutes: retries failed payments, Shiprocket syncs and emails |
+| `syncAdminClaim` | Firestore trigger | Mirrors `admin_roles` into the `admin` custom auth claim |
 
-Shared helpers live in `supabase/functions/_shared/` (`phonepe.ts`,
-`shiprocket.ts`, `fulfillment.ts`, `email.ts`, `cors.ts`).
+Shared helpers live in `functions/src/` (`phonepe.ts`, `shiprocket.ts`,
+`fulfillment.ts`, `email.ts`, `finalizeCheckout.ts`).
+
+`phonePeWebhook` is a raw HTTP function because PhonePe posts a signed body that
+a callable function would not receive; point `PHONEPE_CALLBACK_URL` at its URL.
+`retryFailedOperations` is driven by Cloud Scheduler, so the old `CRON_SECRET`
+shared secret is gone — only Google can invoke it.
 
 ## Getting started
 
@@ -282,7 +288,7 @@ settings, then deploy. `vercel.json` pins the Vite build, rewrites every path to
 npm install -g firebase-tools && firebase login
 ```
 
-Set your project id in `.firebaserc`, then deploy each piece:
+Set your project id in `.firebaserc`, then deploy:
 
 ```bash
 firebase deploy --only firestore:rules,firestore:indexes,storage
@@ -292,7 +298,28 @@ firebase deploy --only firestore:rules,firestore:indexes,storage
 cd functions && npm install && npm run deploy
 ```
 
-Run the stack locally against emulators:
+Cloud Functions require the **Blaze** plan. Set the backend secrets before
+deploying — these are server-side only and never go in `.env`:
+
+```bash
+firebase functions:config:set   # or use Secret Manager / the console
+```
+
+`FRONTEND_URL`, `PHONEPE_BASE_URL`, `PHONEPE_AUTH_BASE_URL`, `PHONEPE_TOKEN_URL`,
+`PHONEPE_CLIENT_ID`, `PHONEPE_CLIENT_SECRET`, `PHONEPE_CLIENT_VERSION`,
+`PHONEPE_CALLBACK_URL`, `PHONEPE_CALLBACK_USERNAME`, `PHONEPE_CALLBACK_PASSWORD`
+or `PHONEPE_SALT_KEY` and `PHONEPE_SALT_INDEX`, `SHIPROCKET_BASE_URL`,
+`SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD`, `SHIPROCKET_PICKUP_POSTCODE`,
+`SHIPROCKET_PICKUP_LOCATION`, `SHIPROCKET_CHANNEL_ID`,
+`SHIPROCKET_DEFAULT_WEIGHT_KG`, `SHIPROCKET_PACKAGE_LENGTH_CM`,
+`SHIPROCKET_PACKAGE_BREADTH_CM`, `SHIPROCKET_PACKAGE_HEIGHT_CM`,
+`SHIPROCKET_FULFILLMENT_MODE`, `SHIPROCKET_SKIP_AWB_ASSIGNMENT`,
+`RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `SUPPORT_EMAIL`.
+
+Set `SHIPROCKET_FULFILLMENT_MODE=order_only` for live checkout tests: the
+Shiprocket order is created but no AWB is assigned, so the wallet is not charged.
+
+Run the whole stack locally against emulators:
 
 ```bash
 firebase emulators:start
