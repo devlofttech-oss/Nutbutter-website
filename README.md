@@ -9,7 +9,7 @@ transactional email — plus a **built-in admin panel** for running the shop.
 - **Payments:** PhonePe
 - **Shipping / fulfilment:** Shiprocket
 - **Email:** Resend
-- **Hosting:** Vercel (SPA rewrites configured in `vercel.json`)
+- **Hosting:** Firebase Hosting (config in `firebase.json`); `vercel.json` kept for Vercel deploys
 - **Tests:** Vitest + React Testing Library (jsdom)
 
 ---
@@ -166,7 +166,10 @@ supabase/
   seed.sql                 Starter categories and products
 assets/, img/, public/     Logo, popup media, product and lifestyle imagery
 tailwind.config.js         Design tokens
-vercel.json                SPA rewrites
+firebase.json              Firebase Hosting config (SPA rewrite, cache headers)
+.firebaserc                Firebase project id
+vercel.json                SPA rewrites (Vercel)
+.env.example               Frontend environment template
 DEPLOYMENT.md              Full deployment runbook
 ```
 
@@ -256,11 +259,69 @@ helper and production-reliability migration behaviour.
 
 ## Deployment
 
-Vercel-ready: `vercel.json` rewrites every path to `/index.html` so client-side
-routing works. For any other host, configure the same SPA rewrite. Build with
-`npm run build` and serve `dist/`. Full runbook — Supabase setup, Edge Function
-deployment, secrets, PhonePe webhook configuration, Resend domain verification,
-cron scheduling and reliability notes — in [`DEPLOYMENT.md`](DEPLOYMENT.md).
+The site is deployed to **Firebase Hosting**.
+
+> **Build-time credentials.** Vite inlines `VITE_*` variables into the bundle at
+> build time, and Firebase Hosting has no runtime environment variables. A build
+> run without a populated `.env` ships a bundle with no Supabase credentials, and
+> every data-backed page — shop, product, cart, orders — renders
+> "could not be loaded right now". Changing an environment value therefore
+> requires a rebuild *and* a redeploy; editing it anywhere else has no effect.
+
+First-time setup:
+
+```bash
+npm install -g firebase-tools
+```
+
+```bash
+firebase login
+```
+
+Set your project id in `.firebaserc` (replace `REPLACE_WITH_YOUR_FIREBASE_PROJECT_ID`),
+or let the CLI write it for you:
+
+```bash
+firebase use --add
+```
+
+Every deploy:
+
+```bash
+cp .env.example .env   # first time only, then fill in the values
+```
+
+```bash
+npm run build
+```
+
+```bash
+firebase deploy --only hosting
+```
+
+`firebase.json` serves `dist/`, rewrites every path to `/index.html` so deep links
+such as `/shop`, `/admin` and `/orders/:id` survive a direct visit or refresh,
+caches hashed assets in `/assets/**` for a year, and marks `index.html`
+`no-cache` so a redeploy is picked up immediately.
+
+After deploying to a new domain, add it to **Supabase > Authentication > URL
+Configuration** and set `VITE_APP_URL` to match, or OAuth sign-in and
+password-reset links will redirect to the wrong origin.
+
+If you build in CI, set the `VITE_*` variables in the CI environment — your local
+`.env` is git-ignored and will not be present there.
+
+### Vercel
+
+`vercel.json` rewrites every path to `/index.html` for the same SPA routing. Set
+the `VITE_*` variables in the Vercel project settings and redeploy, since they are
+baked in at build time there too.
+
+### Backend
+
+The Supabase side — migrations, seed data, Edge Function deployment, secrets,
+PhonePe webhook configuration, Resend domain verification, cron scheduling and
+reliability notes — is covered in [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ## Design system
 
