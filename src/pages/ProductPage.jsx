@@ -67,6 +67,7 @@ export default function ProductPage() {
         setReviews(reviewData)
       })
       .catch((fetchError) => {
+        console.error('[ProductPage] request failed:', fetchError)
         if (!isMounted) return
         setError(fetchError.message)
         setProduct(null)

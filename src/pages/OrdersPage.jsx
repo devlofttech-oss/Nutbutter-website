@@ -22,6 +22,7 @@ export default function OrdersPage() {
         setError('')
       })
       .catch((fetchError) => {
+        console.error('[OrdersPage] request failed:', fetchError)
         if (!isMounted) return
         setOrders([])
         setError(fetchError.message)

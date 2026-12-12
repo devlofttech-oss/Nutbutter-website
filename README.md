@@ -9,7 +9,7 @@ transactional email — plus a **built-in admin panel** for running the shop.
 - **Payments:** PhonePe
 - **Shipping / fulfilment:** Shiprocket
 - **Email:** Resend
-- **Hosting:** Firebase Hosting (config in `firebase.json`); `vercel.json` kept for Vercel deploys
+- **Hosting:** Firebase Hosting (config in `firebase.json`)
 - **Tests:** Vitest + React Testing Library (jsdom)
 
 ---
@@ -168,7 +168,6 @@ assets/, img/, public/     Logo, popup media, product and lifestyle imagery
 tailwind.config.js         Design tokens
 firebase.json              Firebase Hosting config (SPA rewrite, cache headers)
 .firebaserc                Firebase project id
-vercel.json                SPA rewrites (Vercel)
 .env.example               Frontend environment template
 DEPLOYMENT.md              Full deployment runbook
 ```
@@ -310,12 +309,6 @@ password-reset links will redirect to the wrong origin.
 
 If you build in CI, set the `VITE_*` variables in the CI environment — your local
 `.env` is git-ignored and will not be present there.
-
-### Vercel
-
-`vercel.json` rewrites every path to `/index.html` for the same SPA routing. Set
-the `VITE_*` variables in the Vercel project settings and redeploy, since they are
-baked in at build time there too.
 
 ### Backend
 

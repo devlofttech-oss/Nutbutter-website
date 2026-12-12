@@ -22,9 +22,10 @@ export default function ShopPage() {
         setError('')
       })
       .catch((fetchError) => {
+        console.error('[ShopPage] fetchProducts failed:', fetchError)
         if (!isMounted) return
         setProducts([])
-        setError(fetchError.message)
+        setError(fetchError.message || 'Unknown error')
       })
       .finally(() => {
         if (isMounted) setIsLoading(false)
@@ -49,7 +50,7 @@ export default function ShopPage() {
 
         {/* Product Grid */}
         {isLoading && <section className="pb-16 md:pb-32"><ProductGridSkeleton /></section>}
-        {!isLoading && error && <ShopState message="Products could not be loaded right now." />}
+        {!isLoading && error && <ShopState message="Products could not be loaded right now." detail={error} />}
         {!isLoading && !error && products.length === 0 && <ShopState message="No products match your selection." />}
         {!isLoading && !error && products.length > 0 && (
           <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-y-10 md:gap-y-16 gap-x-12 pb-16 md:pb-32">
@@ -65,11 +66,16 @@ export default function ShopPage() {
   )
 }
 
-function ShopState({ message }) {
+function ShopState({ message, detail }) {
   return (
     <section className="pb-16 md:pb-32">
       <div className="rounded-[22px] md:rounded-[28px] border border-outline-variant bg-surface-container-low px-5 md:px-8 py-12 md:py-16 text-center text-on-surface-variant">
         {message}
+        {detail ? (
+          <p className="mt-4 text-xs font-mono break-words text-on-surface-variant/70" data-testid="shop-error-detail">
+            {detail}
+          </p>
+        ) : null}
       </div>
     </section>
   )
