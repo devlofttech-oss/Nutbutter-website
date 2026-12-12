@@ -19,7 +19,7 @@ export default function AdminRoute({ children }) {
       return undefined
     }
 
-    isCurrentUserAdmin(user.id)
+    isCurrentUserAdmin(user.uid)
       .then((result) => {
         if (isMounted) setIsAdmin(result)
       })

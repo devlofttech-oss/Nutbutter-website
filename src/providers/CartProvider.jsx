@@ -47,8 +47,8 @@ export function CartProvider({ children }) {
     setError('')
 
     try {
-      if (user?.id) {
-        const accountItems = await fetchCartItems(user.id)
+      if (user?.uid) {
+        const accountItems = await fetchCartItems(user.uid)
         setItems(accountItems)
       } else {
         setItems(readGuestCart())
@@ -59,7 +59,7 @@ export function CartProvider({ children }) {
     } finally {
       setIsLoading(false)
     }
-  }, [isAuthLoading, user?.id])
+  }, [isAuthLoading, user?.uid])
 
   useEffect(() => {
     loadCart()
@@ -68,7 +68,7 @@ export function CartProvider({ children }) {
   useEffect(() => {
     if (isAuthLoading) return
 
-    const nextUserId = user?.id ?? null
+    const nextUserId = user?.uid ?? null
     const wasGuest = !previousUserId.current
 
     if (nextUserId && wasGuest) {
@@ -92,7 +92,7 @@ export function CartProvider({ children }) {
     }
 
     previousUserId.current = nextUserId
-  }, [isAuthLoading, user?.id])
+  }, [isAuthLoading, user?.uid])
 
   const updateGuestItems = useCallback((updater) => {
     setItems((currentItems) => {
@@ -106,8 +106,8 @@ export function CartProvider({ children }) {
     setError('')
 
     try {
-      if (user?.id) {
-        const updatedItem = await addCartItem(user.id, product.id, quantity, variant)
+      if (user?.uid) {
+        const updatedItem = await addCartItem(user.uid, product.id, quantity, variant)
         setItems((currentItems) => {
           const exists = currentItems.some((item) => item.id === updatedItem.id)
           return exists
@@ -134,15 +134,15 @@ export function CartProvider({ children }) {
       setError(cartError.message)
       throw cartError
     }
-  }, [updateGuestItems, user?.id])
+  }, [updateGuestItems, user?.uid])
 
   const setItemQuantity = useCallback(async (itemId, quantity) => {
     const nextQuantity = Math.max(1, quantity)
     setError('')
 
     try {
-      if (user?.id) {
-        const updatedItem = await updateCartItemQuantity(itemId, nextQuantity)
+      if (user?.uid) {
+        const updatedItem = await updateCartItemQuantity(user.uid, itemId, nextQuantity)
         setItems((currentItems) => currentItems.map((item) => (item.id === itemId ? updatedItem : item)))
         return
       }
@@ -154,14 +154,14 @@ export function CartProvider({ children }) {
       setError(cartError.message)
       throw cartError
     }
-  }, [updateGuestItems, user?.id])
+  }, [updateGuestItems, user?.uid])
 
   const removeFromCart = useCallback(async (itemId) => {
     setError('')
 
     try {
-      if (user?.id) {
-        await removeCartItem(itemId)
+      if (user?.uid) {
+        await removeCartItem(user.uid, itemId)
         setItems((currentItems) => currentItems.filter((item) => item.id !== itemId))
         return
       }
@@ -171,14 +171,14 @@ export function CartProvider({ children }) {
       setError(cartError.message)
       throw cartError
     }
-  }, [updateGuestItems, user?.id])
+  }, [updateGuestItems, user?.uid])
 
   const clearCart = useCallback(async () => {
     setError('')
 
     try {
-      if (user?.id) {
-        await Promise.all(items.map((item) => removeCartItem(item.id)))
+      if (user?.uid) {
+        await Promise.all(items.map((item) => removeCartItem(user.uid, item.id)))
         setItems([])
         return
       }
@@ -189,7 +189,7 @@ export function CartProvider({ children }) {
       setError(cartError.message)
       throw cartError
     }
-  }, [items, user?.id])
+  }, [items, user?.uid])
 
   const value = useMemo(() => {
     const itemCount = items.reduce((sum, item) => sum + item.quantity, 0)

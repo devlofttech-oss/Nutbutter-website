@@ -1,32 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPhonePePayment, verifyPhonePePayment } from './paymentApi.js'
 
-const invoke = vi.fn()
+const callFunction = vi.fn()
 
-vi.mock('../lib/supabaseClient.js', () => ({
-  requireSupabaseClient: () => ({
-    functions: { invoke },
-  }),
-}))
+vi.mock('./functionsApi.js', () => ({ callFunction }))
+
+const { createPhonePePayment, verifyPhonePePayment } = await import('./paymentApi.js')
 
 describe('paymentApi', () => {
   beforeEach(() => {
-    invoke.mockReset()
+    callFunction.mockReset()
   })
 
-  it('creates a PhonePe payment for a checkout session', async () => {
-    invoke.mockResolvedValue({ data: { redirectUrl: 'https://phonepe.test/pay' }, error: null })
+  it('starts a PhonePe payment for a checkout session', async () => {
+    callFunction.mockResolvedValue({ redirectUrl: 'https://phonepe.test/pay' })
 
-    await expect(createPhonePePayment('session-1')).resolves.toEqual({ redirectUrl: 'https://phonepe.test/pay' })
-    expect(invoke).toHaveBeenCalledWith('create-phonepe-payment', { body: { checkoutSessionId: 'session-1' } })
+    await expect(createPhonePePayment('cs-1')).resolves.toEqual({
+      redirectUrl: 'https://phonepe.test/pay',
+    })
+    expect(callFunction).toHaveBeenCalledWith('createPhonePePayment', { checkoutSessionId: 'cs-1' })
   })
 
-  it('verifies payment with checkout and merchant order ids', async () => {
-    invoke.mockResolvedValue({ data: { success: true, orderId: 'order-1' }, error: null })
+  it('verifies a PhonePe payment with the merchant order id', async () => {
+    callFunction.mockResolvedValue({ orderId: 'order-1' })
 
-    await expect(verifyPhonePePayment('session-1', 'merchant-1')).resolves.toEqual({ success: true, orderId: 'order-1' })
-    expect(invoke).toHaveBeenCalledWith('verify-phonepe-payment', {
-      body: { checkoutSessionId: 'session-1', merchantOrderId: 'merchant-1' },
+    await expect(verifyPhonePePayment('cs-1', 'mo-1')).resolves.toEqual({ orderId: 'order-1' })
+    expect(callFunction).toHaveBeenCalledWith('verifyPhonePePayment', {
+      checkoutSessionId: 'cs-1',
+      merchantOrderId: 'mo-1',
     })
   })
 })

@@ -5,11 +5,12 @@ savoury, gourmet nut and seed butters. The site covers the full commerce journey
 catalogue browsing, cart, authenticated checkout with online payment, order tracking,
 transactional email — plus a **built-in admin panel** for running the shop.
 
-- **Stack:** React 19 + Vite 8, React Router 7, Tailwind CSS 3, Supabase (Postgres + Auth + Storage + Edge Functions)
+- **Stack:** React 19 + Vite 8, React Router 7, Tailwind CSS 3, Firebase (Firestore + Auth + Cloud Storage + Cloud Functions)
 - **Payments:** PhonePe
 - **Shipping / fulfilment:** Shiprocket
 - **Email:** Resend
-- **Hosting:** Firebase Hosting (config in `firebase.json`)
+- **Frontend hosting:** Vercel (`vercel.json`)
+- **Backend:** Firebase — Firestore, Auth, Cloud Storage, Cloud Functions (`firebase.json`)
 - **Tests:** Vitest + React Testing Library (jsdom)
 
 ---
@@ -166,8 +167,12 @@ supabase/
   seed.sql                 Starter categories and products
 assets/, img/, public/     Logo, popup media, product and lifestyle imagery
 tailwind.config.js         Design tokens
-firebase.json              Firebase Hosting config (SPA rewrite, cache headers)
+firebase.json              Firebase backend config (Firestore, Storage, Functions)
+firestore.rules            Security rules (port of the Supabase RLS policies)
+firestore.indexes.json     Composite indexes for the product and order queries
+storage.rules              Product-image bucket rules
 .firebaserc                Firebase project id
+functions/                 Cloud Functions (Node 20 + TypeScript)
 .env.example               Frontend environment template
 DEPLOYMENT.md              Full deployment runbook
 ```
@@ -258,63 +263,52 @@ helper and production-reliability migration behaviour.
 
 ## Deployment
 
-The site is deployed to **Firebase Hosting**.
+The frontend deploys to **Vercel**; the backend runs on **Firebase**.
 
 > **Build-time credentials.** Vite inlines `VITE_*` variables into the bundle at
-> build time, and Firebase Hosting has no runtime environment variables. A build
-> run without a populated `.env` ships a bundle with no Supabase credentials, and
-> every data-backed page — shop, product, cart, orders — renders
-> "could not be loaded right now". Changing an environment value therefore
-> requires a rebuild *and* a redeploy; editing it anywhere else has no effect.
+> build time. A build run without a populated `.env` ships a bundle with no
+> Firebase credentials, and every data-backed page renders "could not be loaded
+> right now". Changing an environment value requires a rebuild and a redeploy.
 
-First-time setup:
+### Frontend (Vercel)
+
+Set the `VITE_FIREBASE_*` variables and `VITE_APP_URL` in the Vercel project
+settings, then deploy. `vercel.json` pins the Vite build, rewrites every path to
+`/index.html` for client-side routing, and caches hashed assets immutably.
+
+### Backend (Firebase)
 
 ```bash
-npm install -g firebase-tools
+npm install -g firebase-tools && firebase login
+```
+
+Set your project id in `.firebaserc`, then deploy each piece:
+
+```bash
+firebase deploy --only firestore:rules,firestore:indexes,storage
 ```
 
 ```bash
-firebase login
+cd functions && npm install && npm run deploy
 ```
 
-Set your project id in `.firebaserc` (replace `REPLACE_WITH_YOUR_FIREBASE_PROJECT_ID`),
-or let the CLI write it for you:
+Run the stack locally against emulators:
 
 ```bash
-firebase use --add
+firebase emulators:start
 ```
 
-Every deploy:
+### Granting admin access
 
-```bash
-cp .env.example .env   # first time only, then fill in the values
+Admin status is a custom auth claim, mirrored from the `admin_roles` collection
+by the `syncAdminClaim` function. Create a document whose id is the user's uid:
+
+```
+admin_roles/{uid}  ->  { role: "admin" }
 ```
 
-```bash
-npm run build
-```
-
-```bash
-firebase deploy --only hosting
-```
-
-`firebase.json` serves `dist/`, rewrites every path to `/index.html` so deep links
-such as `/shop`, `/admin` and `/orders/:id` survive a direct visit or refresh,
-caches hashed assets in `/assets/**` for a year, and marks `index.html`
-`no-cache` so a redeploy is picked up immediately.
-
-After deploying to a new domain, add it to **Supabase > Authentication > URL
-Configuration** and set `VITE_APP_URL` to match, or OAuth sign-in and
-password-reset links will redirect to the wrong origin.
-
-If you build in CI, set the `VITE_*` variables in the CI environment — your local
-`.env` is git-ignored and will not be present there.
-
-### Backend
-
-The Supabase side — migrations, seed data, Edge Function deployment, secrets,
-PhonePe webhook configuration, Resend domain verification, cron scheduling and
-reliability notes — is covered in [`DEPLOYMENT.md`](DEPLOYMENT.md).
+The claim is applied on the next token refresh; `isCurrentUserAdmin` forces one,
+so the user does not need to sign out and back in.
 
 ## Design system
 

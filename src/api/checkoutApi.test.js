@@ -1,29 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createCheckoutSession, estimateShipping } from './checkoutApi.js'
 
-const invoke = vi.fn()
+const callFunction = vi.fn()
 
-vi.mock('../lib/supabaseClient.js', () => ({
-  requireSupabaseClient: () => ({
-    functions: { invoke },
-  }),
-}))
+vi.mock('./functionsApi.js', () => ({ callFunction }))
+
+const { createCheckoutSession, estimateShipping } = await import('./checkoutApi.js')
 
 describe('checkoutApi', () => {
   beforeEach(() => {
-    invoke.mockReset()
+    callFunction.mockReset()
   })
 
-  it('estimates shipping through the Supabase Edge Function', async () => {
-    invoke.mockResolvedValue({ data: { couriers: [{ courierId: 1 }] }, error: null })
+  it('estimates shipping through the callable function', async () => {
+    callFunction.mockResolvedValue({ amount: 60 })
 
-    await expect(estimateShipping('560001')).resolves.toEqual({ couriers: [{ courierId: 1 }] })
-    expect(invoke).toHaveBeenCalledWith('estimate-shipping', { body: { pincode: '560001' } })
+    await expect(estimateShipping('411001')).resolves.toEqual({ amount: 60 })
+    expect(callFunction).toHaveBeenCalledWith('estimateShipping', { pincode: '411001' })
   })
 
-  it('surfaces checkout session Edge Function errors', async () => {
-    invoke.mockResolvedValue({ data: { error: 'Your cart is empty.' }, error: null })
+  it('creates a checkout session with the supplied payload', async () => {
+    callFunction.mockResolvedValue({ checkoutSessionId: 'cs-1' })
 
-    await expect(createCheckoutSession({})).rejects.toThrow('Your cart is empty.')
+    const payload = { items: [{ productId: 'p1', quantity: 2 }] }
+    await expect(createCheckoutSession(payload)).resolves.toEqual({ checkoutSessionId: 'cs-1' })
+    expect(callFunction).toHaveBeenCalledWith('createCheckoutSession', payload)
   })
 })

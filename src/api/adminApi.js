@@ -1,67 +1,95 @@
-import { requireSupabaseClient } from '../lib/supabaseClient.js'
-import { SUPABASE_TABLES } from '../lib/supabase/tables.js'
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore'
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
+import { requireAuth, requireDb, requireStorage } from '../lib/firebaseClient.js'
+import { COLLECTIONS } from '../lib/firebase/collections.js'
+import { clearCategoryCache } from './productApi.js'
 
-const PRODUCT_COLUMNS = 'id, name, slug, sku, price, stock_quantity, is_featured, is_active, image_url, gallery_urls, category_id, description, badge, rating, reviews_count, created_at, categories:category_id(id, name, slug)'
-const ORDER_COLUMNS = 'id, order_number, customer_email, customer_phone, status, payment_status, total_amount, shipping_amount, shiprocket_courier_name, estimated_delivery_date, created_at, order_items(id, product_name, quantity, line_total), shipments(id, status, courier_name, awb_code, tracking_url, estimated_delivery_date, failure_reason, retry_count), order_timeline_events(id, status, label, description, occurred_at, metadata)'
+function toPlain(snapshot) {
+  if (!snapshot.exists()) return null
 
+  const data = snapshot.data()
+
+  Object.keys(data).forEach((key) => {
+    if (data[key] && typeof data[key].toDate === 'function') {
+      data[key] = data[key].toDate().toISOString()
+    }
+  })
+
+  return { id: snapshot.id, ...data }
+}
+
+function toPlainList(querySnapshot) {
+  return querySnapshot.docs.map(toPlain).filter(Boolean)
+}
+
+/**
+ * Replaces public.is_admin(). The authoritative check lives in the custom auth
+ * claim that the syncAdminClaim Cloud Function maintains from admin_roles, so
+ * this reads the token rather than a document.
+ */
 export async function isCurrentUserAdmin(userId) {
   if (!userId) return false
 
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase
-    .from(SUPABASE_TABLES.adminRoles)
-    .select('id')
-    .eq('user_id', userId)
-    .maybeSingle()
+  const auth = requireAuth()
+  const user = auth.currentUser
 
-  if (error) throw error
+  if (!user || user.uid !== userId) return false
 
-  return Boolean(data)
+  // force refresh so a just-granted role is picked up without re-login
+  const token = await user.getIdTokenResult(true)
+
+  return token.claims.admin === true
 }
 
 export async function fetchAdminStats() {
-  const supabase = requireSupabaseClient()
+  const db = requireDb()
+
   const [products, orders, messages, coupons] = await Promise.all([
-    supabase.from(SUPABASE_TABLES.products).select('id', { count: 'exact', head: true }),
-    supabase.from(SUPABASE_TABLES.orders).select('id,total_amount', { count: 'exact' }),
-    supabase.from(SUPABASE_TABLES.contactMessages).select('id', { count: 'exact', head: true }).eq('status', 'open'),
-    supabase.from(SUPABASE_TABLES.coupons).select('id', { count: 'exact', head: true }).eq('is_active', true),
+    getDocs(collection(db, COLLECTIONS.products)),
+    getDocs(query(collection(db, COLLECTIONS.orders), orderBy('created_at', 'desc'))),
+    getDocs(query(collection(db, COLLECTIONS.contactMessages), where('status', '==', 'open'))),
+    getDocs(query(collection(db, COLLECTIONS.coupons), where('is_active', '==', true))),
   ])
 
-  ;[products, orders, messages, coupons].forEach((result) => {
-    if (result.error) throw result.error
-  })
+  const orderRows = toPlainList(orders)
 
-  const revenue = (orders.data ?? []).reduce((sum, order) => sum + Number(order.total_amount ?? 0), 0)
-  const recentOrders = (orders.data ?? [])
-    .slice()
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .slice(0, 5)
+  // Firestore has no SUM, so revenue is aggregated client-side. If the order
+  // count grows large this should move to a counter document maintained by a
+  // Cloud Function trigger.
+  const revenue = orderRows.reduce((sum, order) => sum + Number(order.total_amount ?? 0), 0)
 
   return {
-    productCount: products.count ?? 0,
-    orderCount: orders.count ?? 0,
-    openMessages: messages.count ?? 0,
-    activeCoupons: coupons.count ?? 0,
+    productCount: products.size,
+    orderCount: orders.size,
+    openMessages: messages.size,
+    activeCoupons: coupons.size,
     revenue,
-    recentOrders,
+    recentOrders: orderRows.slice(0, 5),
   }
 }
 
 export async function fetchAdminProducts() {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase
-    .from(SUPABASE_TABLES.products)
-    .select(PRODUCT_COLUMNS)
-    .order('created_at', { ascending: false })
+  const db = requireDb()
+  const snapshot = await getDocs(query(collection(db, COLLECTIONS.products), orderBy('created_at', 'desc')))
 
-  if (error) throw error
-
-  return data ?? []
+  return toPlainList(snapshot)
 }
 
 export async function saveAdminProduct(product) {
-  const supabase = requireSupabaseClient()
+  const db = requireDb()
   const payload = {
     name: product.name,
     slug: product.slug,
@@ -75,24 +103,30 @@ export async function saveAdminProduct(product) {
     badge: product.badge || null,
     is_featured: Boolean(product.is_featured),
     is_active: Boolean(product.is_active),
+    updated_at: serverTimestamp(),
   }
-  const query = product.id
-    ? supabase.from(SUPABASE_TABLES.products).update(payload).eq('id', product.id)
-    : supabase.from(SUPABASE_TABLES.products).insert(payload)
-  const { data, error } = await query.select(PRODUCT_COLUMNS).single()
 
-  if (error) throw error
+  if (product.id) {
+    await updateDoc(doc(db, COLLECTIONS.products, product.id), payload)
+    clearCategoryCache()
+    return toPlain(await getDoc(doc(db, COLLECTIONS.products, product.id)))
+  }
 
-  return data
+  const created = await addDoc(collection(db, COLLECTIONS.products), {
+    ...payload,
+    rating: 0,
+    reviews_count: 0,
+    created_at: serverTimestamp(),
+  })
+
+  clearCategoryCache()
+  return toPlain(await getDoc(created))
 }
 
 function normalizeGalleryUrls(galleryUrls = []) {
   if (!galleryUrls) return []
 
-  const urls = Array.isArray(galleryUrls)
-    ? galleryUrls
-    : String(galleryUrls)
-      .split(/\r?\n|,/)
+  const urls = Array.isArray(galleryUrls) ? galleryUrls : String(galleryUrls).split(/\r?\n|,/)
 
   return urls
     .map((url) => url.trim())
@@ -101,137 +135,147 @@ function normalizeGalleryUrls(galleryUrls = []) {
 }
 
 export async function deleteAdminProduct(productId) {
-  const supabase = requireSupabaseClient()
-  const { error } = await supabase.from(SUPABASE_TABLES.products).delete().eq('id', productId)
-
-  if (error) throw error
+  const db = requireDb()
+  await deleteDoc(doc(db, COLLECTIONS.products, productId))
 }
 
 export async function uploadProductImage(file) {
-  const supabase = requireSupabaseClient()
+  const storage = requireStorage()
   const extension = file.name.split('.').pop()
-  const path = `${Date.now()}-${crypto.randomUUID()}.${extension}`
-  const { error } = await supabase.storage.from('product-images').upload(path, file, { upsert: false })
+  const path = `product-images/${Date.now()}-${crypto.randomUUID()}.${extension}`
+  const storageRef = ref(storage, path)
 
-  if (error) throw error
+  await uploadBytes(storageRef, file)
 
-  const { data } = supabase.storage.from('product-images').getPublicUrl(path)
-  return data.publicUrl
+  return getDownloadURL(storageRef)
 }
 
 export async function fetchAdminOrders(search = '') {
-  const supabase = requireSupabaseClient()
-  let query = supabase.from(SUPABASE_TABLES.orders).select(ORDER_COLUMNS).order('created_at', { ascending: false })
+  const db = requireDb()
+  const snapshot = await getDocs(query(collection(db, COLLECTIONS.orders), orderBy('created_at', 'desc')))
+  const orders = toPlainList(snapshot)
 
-  if (search.trim()) {
-    query = query.or(`order_number.ilike.%${search}%,customer_email.ilike.%${search}%`)
-  }
+  // Each order's items live in a subcollection; fetch them alongside.
+  const withItems = await Promise.all(
+    orders.map(async (order) => {
+      const items = await getDocs(collection(db, COLLECTIONS.orders, order.id, COLLECTIONS.orderItems))
+      const shipments = await getDocs(collection(db, COLLECTIONS.orders, order.id, COLLECTIONS.shipments))
 
-  const { data, error } = await query
+      return {
+        ...order,
+        order_items: toPlainList(items),
+        shipments: toPlainList(shipments),
+      }
+    }),
+  )
 
-  if (error) throw error
+  if (!search) return withItems
 
-  return data ?? []
+  const term = search.toLowerCase()
+  return withItems.filter((order) =>
+    [order.order_number, order.customer_email, order.customer_phone]
+      .filter(Boolean)
+      .some((field) => String(field).toLowerCase().includes(term)),
+  )
 }
 
 export async function updateAdminOrderStatus(orderId, status) {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase
-    .from(SUPABASE_TABLES.orders)
-    .update({ status })
-    .eq('id', orderId)
-    .select(ORDER_COLUMNS)
-    .single()
+  const db = requireDb()
 
-  if (error) throw error
+  await updateDoc(doc(db, COLLECTIONS.orders, orderId), {
+    status,
+    updated_at: serverTimestamp(),
+  })
 
-  return data
+  // Port of add_order_timeline_event.
+  await addDoc(collection(db, COLLECTIONS.orders, orderId, COLLECTIONS.timelineEvents), {
+    status,
+    label: `Order ${status}`,
+    description: `Status changed to ${status} by an administrator.`,
+    occurred_at: serverTimestamp(),
+    metadata: { source: 'admin' },
+  })
 }
 
 export async function fetchAdminCustomers() {
-  const supabase = requireSupabaseClient()
-  const { data: profiles, error: profileError } = await supabase
-    .from(SUPABASE_TABLES.profiles)
-    .select('id, full_name, phone, created_at')
-    .order('created_at', { ascending: false })
-  const { data: orders, error: orderError } = await supabase
-    .from(SUPABASE_TABLES.orders)
-    .select('user_id, total_amount')
+  const db = requireDb()
+  const [profiles, orders] = await Promise.all([
+    getDocs(collection(db, COLLECTIONS.profiles)),
+    getDocs(collection(db, COLLECTIONS.orders)),
+  ])
 
-  if (profileError) throw profileError
-  if (orderError) throw orderError
+  const orderRows = toPlainList(orders)
 
-  return (profiles ?? []).map((profile) => {
-    const customerOrders = (orders ?? []).filter((order) => order.user_id === profile.id)
+  return toPlainList(profiles).map((profile) => {
+    const theirOrders = orderRows.filter((order) => order.user_id === profile.id)
+
     return {
       ...profile,
-      orderCount: customerOrders.length,
-      spendTotal: customerOrders.reduce((sum, order) => sum + Number(order.total_amount ?? 0), 0),
+      order_count: theirOrders.length,
+      total_spend: theirOrders.reduce((sum, order) => sum + Number(order.total_amount ?? 0), 0),
     }
   })
 }
 
 export async function fetchContactMessages() {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase
-    .from(SUPABASE_TABLES.contactMessages)
-    .select('*')
-    .order('created_at', { ascending: false })
+  const db = requireDb()
+  const snapshot = await getDocs(
+    query(collection(db, COLLECTIONS.contactMessages), orderBy('created_at', 'desc')),
+  )
 
-  if (error) throw error
-
-  return data ?? []
+  return toPlainList(snapshot)
 }
 
 export async function resolveContactMessage(messageId) {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase
-    .from(SUPABASE_TABLES.contactMessages)
-    .update({ status: 'resolved', resolved_at: new Date().toISOString() })
-    .eq('id', messageId)
-    .select('*')
-    .single()
+  const db = requireDb()
 
-  if (error) throw error
-
-  return data
+  await updateDoc(doc(db, COLLECTIONS.contactMessages, messageId), {
+    status: 'resolved',
+    resolved_at: serverTimestamp(),
+  })
 }
 
 export async function createContactMessage(payload) {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase.from(SUPABASE_TABLES.contactMessages).insert(payload).select('*').single()
+  const db = requireDb()
 
-  if (error) throw error
+  const created = await addDoc(collection(db, COLLECTIONS.contactMessages), {
+    ...payload,
+    status: 'open',
+    created_at: serverTimestamp(),
+  })
 
-  return data
+  return toPlain(await getDoc(created))
 }
 
 export async function fetchCoupons() {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase.from(SUPABASE_TABLES.coupons).select('*').order('created_at', { ascending: false })
+  const db = requireDb()
+  const snapshot = await getDocs(query(collection(db, COLLECTIONS.coupons), orderBy('created_at', 'desc')))
 
-  if (error) throw error
-
-  return data ?? []
+  return toPlainList(snapshot)
 }
 
 export async function saveCoupon(coupon) {
-  const supabase = requireSupabaseClient()
+  const db = requireDb()
   const payload = {
-    code: coupon.code.toUpperCase(),
-    description: coupon.description || null,
+    code: String(coupon.code ?? '').toUpperCase(),
     discount_type: coupon.discount_type,
     discount_value: Number(coupon.discount_value),
     expires_at: coupon.expires_at || null,
     usage_limit: coupon.usage_limit ? Number(coupon.usage_limit) : null,
     is_active: Boolean(coupon.is_active),
+    updated_at: serverTimestamp(),
   }
-  const query = coupon.id
-    ? supabase.from(SUPABASE_TABLES.coupons).update(payload).eq('id', coupon.id)
-    : supabase.from(SUPABASE_TABLES.coupons).insert(payload)
-  const { data, error } = await query.select('*').single()
 
-  if (error) throw error
+  if (coupon.id) {
+    await updateDoc(doc(db, COLLECTIONS.coupons, coupon.id), payload)
+    return toPlain(await getDoc(doc(db, COLLECTIONS.coupons, coupon.id)))
+  }
 
-  return data
+  const created = await addDoc(collection(db, COLLECTIONS.coupons), {
+    ...payload,
+    used_count: 0,
+    created_at: serverTimestamp(),
+  })
+
+  return toPlain(await getDoc(created))
 }

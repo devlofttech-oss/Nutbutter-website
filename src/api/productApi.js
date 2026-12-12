@@ -1,53 +1,15 @@
-import { selectRows } from './databaseApi.js'
-import { SUPABASE_TABLES } from '../lib/supabase/tables.js'
-
-const PRODUCT_COLUMNS = `
-  id,
-  slug,
-  name,
-  category_id,
-  price,
-  sale_price,
-  rating,
-  reviews_count,
-  badge,
-  badge_style,
-  description,
-  ingredients,
-  nutrition,
-  image_url,
-  gallery_urls,
-  is_featured,
-  is_active,
-  stock_quantity,
-  created_at,
-  categories:category_id (
-    id,
-    name,
-    slug
-  )
-`
-
-const CATEGORY_COLUMNS = `
-  id,
-  name,
-  slug,
-  description,
-  image_url,
-  sort_order,
-  is_active
-`
-
-const REVIEW_COLUMNS = `
-  id,
-  product_id,
-  customer_name,
-  title,
-  body,
-  rating,
-  is_verified_purchase,
-  created_at
-`
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit as fsLimit,
+  orderBy,
+  query,
+  where,
+} from 'firebase/firestore'
+import { requireDb } from '../lib/firebaseClient.js'
+import { COLLECTIONS } from '../lib/firebase/collections.js'
 
 function formatCurrency(value) {
   return new Intl.NumberFormat('en-IN', {
@@ -55,6 +17,44 @@ function formatCurrency(value) {
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format(Number(value) || 0)
+}
+
+function toPlain(snapshot) {
+  if (!snapshot.exists()) return null
+
+  const data = snapshot.data()
+
+  // Firestore Timestamps are not plain values; the UI expects something Date can parse.
+  Object.keys(data).forEach((key) => {
+    if (data[key] && typeof data[key].toDate === 'function') {
+      data[key] = data[key].toDate().toISOString()
+    }
+  })
+
+  return { id: snapshot.id, ...data }
+}
+
+function toPlainList(querySnapshot) {
+  return querySnapshot.docs.map(toPlain).filter(Boolean)
+}
+
+/**
+ * Firestore has no joins, so the category each product belongs to is resolved
+ * from a single categories fetch and attached in the shape the UI already
+ * expects from the Supabase embedded select.
+ */
+let categoryCache = null
+
+async function getCategoryMap() {
+  if (categoryCache) return categoryCache
+
+  const categories = await fetchCategories()
+  categoryCache = new Map(categories.map((category) => [category.id, category]))
+  return categoryCache
+}
+
+export function clearCategoryCache() {
+  categoryCache = null
 }
 
 export function normalizeProduct(product) {
@@ -90,105 +90,125 @@ function normalizeGalleryImages(primaryImage, galleryUrls = []) {
     .filter((url, index, urls) => urls.indexOf(url) === index)
 }
 
-function normalizeProducts(products = []) {
-  return products.map(normalizeProduct).filter(Boolean)
+async function attachCategories(products) {
+  const categories = await getCategoryMap()
+
+  return products.map((product) => ({
+    ...product,
+    categories: product.category_id ? categories.get(product.category_id) ?? null : null,
+  }))
+}
+
+async function normalizeProducts(products = []) {
+  const withCategories = await attachCategories(products)
+  return withCategories.map(normalizeProduct).filter(Boolean)
 }
 
 function getProductOrders(sort = 'featured') {
-  if (sort === 'price-asc') return [{ column: 'price', ascending: true }]
-  if (sort === 'price-desc') return [{ column: 'price', ascending: false }]
-  if (sort === 'newest') return [{ column: 'created_at', ascending: false }]
+  if (sort === 'price-asc') return [orderBy('price', 'asc')]
+  if (sort === 'price-desc') return [orderBy('price', 'desc')]
+  if (sort === 'newest') return [orderBy('created_at', 'desc')]
 
-  return [
-    { column: 'is_featured', ascending: false },
-    { column: 'rating', ascending: false },
-    { column: 'created_at', ascending: false },
-  ]
+  return [orderBy('is_featured', 'desc'), orderBy('rating', 'desc'), orderBy('created_at', 'desc')]
 }
 
 export async function fetchCategories() {
-  const { data } = await selectRows(SUPABASE_TABLES.categories, {
-    columns: CATEGORY_COLUMNS,
-    filters: [{ column: 'is_active', value: true }],
-    order: { column: 'sort_order', ascending: true },
-  })
+  const db = requireDb()
+  const snapshot = await getDocs(
+    query(collection(db, COLLECTIONS.categories), where('is_active', '==', true), orderBy('sort_order', 'asc')),
+  )
 
-  return data ?? []
+  return toPlainList(snapshot)
 }
 
 export async function fetchProducts(options = {}) {
-  const filters = [{ column: 'is_active', value: true }]
+  const db = requireDb()
+  const constraints = [where('is_active', '==', true)]
 
   if (options.categoryId) {
-    filters.push({ column: 'category_id', value: options.categoryId })
-  }
-
-  if (options.search) {
-    filters.push({ column: 'name', operator: 'ilike', value: `%${options.search}%` })
+    constraints.push(where('category_id', '==', options.categoryId))
   }
 
   if (options.featuredOnly) {
-    filters.push({ column: 'is_featured', value: true })
+    constraints.push(where('is_featured', '==', true))
+  }
+
+  constraints.push(...getProductOrders(options.sort))
+
+  if (options.limit) {
+    constraints.push(fsLimit(options.limit))
+  }
+
+  const snapshot = await getDocs(query(collection(db, COLLECTIONS.products), ...constraints))
+  let rows = toPlainList(snapshot)
+
+  // Firestore has no case-insensitive LIKE and no "not equal to this id" that
+  // composes with the other filters, so these two are applied client-side.
+  if (options.search) {
+    const term = options.search.toLowerCase()
+    rows = rows.filter((row) => String(row.name ?? '').toLowerCase().includes(term))
   }
 
   if (options.excludeId) {
-    filters.push({ column: 'id', operator: 'neq', value: options.excludeId })
+    rows = rows.filter((row) => row.id !== options.excludeId)
   }
 
-  const { data, count } = await selectRows(SUPABASE_TABLES.products, {
-    columns: options.columns ?? PRODUCT_COLUMNS,
-    filters: [...filters, ...(options.filters ?? [])],
-    orders: options.orders ?? getProductOrders(options.sort),
-    range: options.range,
-  })
-
-  return { data: normalizeProducts(data), count }
+  return { data: await normalizeProducts(rows), count: rows.length }
 }
 
 export async function fetchFeaturedProducts(limit = 4) {
-  return fetchProducts({
-    featuredOnly: true,
-    range: { from: 0, to: limit - 1 },
-  })
+  return fetchProducts({ featuredOnly: true, limit })
 }
 
 export async function fetchProductBySlugOrId(slugOrId) {
-  const numericId = Number(slugOrId)
-  const filters = Number.isFinite(numericId)
-    ? [{ column: 'id', value: numericId }]
-    : [{ column: 'slug', value: slugOrId }]
+  const db = requireDb()
 
-  const { data } = await selectRows(SUPABASE_TABLES.products, {
-    columns: PRODUCT_COLUMNS,
-    filters,
-    maybeSingle: true,
-  })
+  // Try the document id first, then fall back to a slug lookup.
+  const byId = await getDoc(doc(db, COLLECTIONS.products, String(slugOrId)))
 
-  return normalizeProduct(data)
+  if (byId.exists() && byId.data()?.is_active !== false) {
+    const [product] = await normalizeProducts([toPlain(byId)])
+    return product ?? null
+  }
+
+  const snapshot = await getDocs(
+    query(
+      collection(db, COLLECTIONS.products),
+      where('slug', '==', slugOrId),
+      where('is_active', '==', true),
+      fsLimit(1),
+    ),
+  )
+
+  const rows = toPlainList(snapshot)
+  if (rows.length === 0) return null
+
+  const [product] = await normalizeProducts(rows)
+  return product ?? null
 }
 
 export async function fetchRelatedProducts(product, limit = 3) {
-  if (!product?.id) return { data: [] }
+  if (!product) return { data: [], count: 0 }
 
   return fetchProducts({
     categoryId: product.category_id,
     excludeId: product.id,
-    sort: 'featured',
-    range: { from: 0, to: limit - 1 },
-  })
+    limit: limit + 1,
+  }).then((result) => ({
+    data: result.data.slice(0, limit),
+    count: Math.min(result.count, limit),
+  }))
 }
 
 export async function fetchProductReviews(productId) {
-  if (!productId) return []
+  const db = requireDb()
+  const snapshot = await getDocs(
+    query(
+      collection(db, COLLECTIONS.products, productId, COLLECTIONS.reviews),
+      where('is_published', '==', true),
+      orderBy('created_at', 'desc'),
+    ),
+  )
 
-  const { data } = await selectRows(SUPABASE_TABLES.reviews, {
-    columns: REVIEW_COLUMNS,
-    filters: [
-      { column: 'product_id', value: productId },
-      { column: 'is_published', value: true },
-    ],
-    order: { column: 'created_at', ascending: false },
-  })
-
-  return data ?? []
+  return toPlainList(snapshot)
 }

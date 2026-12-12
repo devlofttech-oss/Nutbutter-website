@@ -7,49 +7,42 @@ import {
   signUpWithEmail,
   updatePassword,
 } from '../api/authApi.js'
-import { isSupabaseConfigured } from '../config/env.js'
-import { supabase } from '../lib/supabaseClient.js'
+import { onAuthStateChanged } from 'firebase/auth'
+import { isFirebaseConfigured } from '../config/env.js'
+import { firebaseAuth } from '../lib/firebaseClient.js'
 
 const AuthSessionContext = createContext(null)
 
 export function AuthSessionProvider({ children }) {
   const [session, setSession] = useState(null)
   const [user, setUser] = useState(null)
-  const [isLoading, setIsLoading] = useState(isSupabaseConfigured)
+  const [isLoading, setIsLoading] = useState(isFirebaseConfigured)
   const [error, setError] = useState(null)
 
   useEffect(() => {
-    if (!supabase) {
+    if (!firebaseAuth) {
       setIsLoading(false)
       return undefined
     }
 
-    let isMounted = true
-
-    supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!isMounted) return
-
-      if (sessionError) {
-        setError(sessionError)
-      }
-
-      setSession(data.session)
-      setUser(data.session?.user ?? null)
-      setIsLoading(false)
-    })
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession)
-      setUser(nextSession?.user ?? null)
-      setIsLoading(false)
-      setError(null)
-    })
+    // Firebase keeps the session itself; onAuthStateChanged fires once with the
+    // restored user (or null) and again on every sign-in or sign-out.
+    const unsubscribe = onAuthStateChanged(
+      firebaseAuth,
+      (nextUser) => {
+        setUser(nextUser)
+        setSession(nextUser ? { user: nextUser } : null)
+        setIsLoading(false)
+        setError(null)
+      },
+      (authError) => {
+        setError(authError)
+        setIsLoading(false)
+      },
+    )
 
     return () => {
-      isMounted = false
-      subscription.unsubscribe()
+      unsubscribe()
     }
   }, [])
 
@@ -70,7 +63,7 @@ export function AuthSessionProvider({ children }) {
     isAuthenticated: Boolean(user),
     isLoading,
     error,
-    isSupabaseConfigured,
+    isFirebaseConfigured,
     signUp: (payload) => runAuthAction(() => signUpWithEmail(payload)),
     signIn: (payload) => runAuthAction(() => signInWithEmail(payload)),
     signInWithGoogle: () => runAuthAction(signInWithGoogle),

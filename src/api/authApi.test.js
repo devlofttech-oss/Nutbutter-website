@@ -1,41 +1,62 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { sendPasswordReset, signInWithEmail } from './authApi.js'
 
-const signInWithPassword = vi.fn()
-const resetPasswordForEmail = vi.fn()
+const signInWithEmailAndPassword = vi.fn()
+const sendPasswordResetEmail = vi.fn()
+const setDoc = vi.fn()
 
-vi.mock('../lib/supabaseClient.js', () => ({
-  requireSupabaseClient: () => ({
-    auth: {
-      signInWithPassword,
-      resetPasswordForEmail,
-    },
-  }),
+vi.mock('firebase/auth', () => ({
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  createUserWithEmailAndPassword: vi.fn(),
+  signInWithPopup: vi.fn(),
+  GoogleAuthProvider: class {},
+  updatePassword: vi.fn(),
+  signOut: vi.fn(),
+  updateProfile: vi.fn(),
+}))
+
+vi.mock('firebase/firestore', () => ({
+  doc: vi.fn(() => 'profile-ref'),
+  setDoc,
+  serverTimestamp: () => 'ts',
+}))
+
+vi.mock('../lib/firebaseClient.js', () => ({
+  requireAuth: () => ({ currentUser: null }),
+  requireDb: () => ({}),
 }))
 
 vi.mock('../config/env.js', () => ({
   env: { appUrl: 'https://satvegik.test' },
 }))
 
+const { sendPasswordReset, signInWithEmail } = await import('./authApi.js')
+
 describe('authApi', () => {
   beforeEach(() => {
-    signInWithPassword.mockReset()
-    resetPasswordForEmail.mockReset()
+    signInWithEmailAndPassword.mockReset()
+    sendPasswordResetEmail.mockReset()
   })
 
   it('signs in with email and password', async () => {
-    signInWithPassword.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null })
+    signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'user-1' } })
 
-    await expect(signInWithEmail({ email: 'a@test.com', password: 'secret' })).resolves.toEqual({ user: { id: 'user-1' } })
-    expect(signInWithPassword).toHaveBeenCalledWith({ email: 'a@test.com', password: 'secret' })
+    await expect(signInWithEmail({ email: 'a@test.com', password: 'secret' })).resolves.toEqual({
+      user: { uid: 'user-1' },
+    })
+    expect(signInWithEmailAndPassword).toHaveBeenCalledWith(
+      { currentUser: null },
+      'a@test.com',
+      'secret',
+    )
   })
 
   it('uses the branded reset-password route for password reset links', async () => {
-    resetPasswordForEmail.mockResolvedValue({ data: {}, error: null })
+    sendPasswordResetEmail.mockResolvedValue(undefined)
 
     await sendPasswordReset('a@test.com')
-    expect(resetPasswordForEmail).toHaveBeenCalledWith('a@test.com', {
-      redirectTo: 'https://satvegik.test/reset-password',
+    expect(sendPasswordResetEmail).toHaveBeenCalledWith({ currentUser: null }, 'a@test.com', {
+      url: 'https://satvegik.test/reset-password',
     })
   })
 })

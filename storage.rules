@@ -1,0 +1,23 @@
+rules_version = '2';
+
+// Port of the Supabase Storage policies for the product-images bucket.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    // Product imagery is world-readable; only admins may upload or remove it.
+    match /product-images/{imageId} {
+      allow read: if true;
+      allow write: if isAdmin()
+                   && request.resource.size < 10 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

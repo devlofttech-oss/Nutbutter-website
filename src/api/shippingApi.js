@@ -1,13 +1,5 @@
-import { requireSupabaseClient } from '../lib/supabaseClient.js'
+import { callFunction } from './functionsApi.js'
 
 export async function trackShipment(orderId) {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase.functions.invoke('track-shipment', {
-    body: { orderId },
-  })
-
-  if (error) throw error
-  if (data?.error) throw new Error(data.error)
-
-  return data
+  return callFunction('trackShipment', { orderId })
 }

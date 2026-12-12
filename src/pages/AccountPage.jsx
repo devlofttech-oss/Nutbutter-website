@@ -16,7 +16,7 @@ export default function AccountPage() {
   useEffect(() => {
     let isMounted = true
 
-    fetchMyProfile(user?.id)
+    fetchMyProfile(user?.uid)
       .then((data) => {
         if (!isMounted) return
         setProfile(data)
@@ -34,7 +34,7 @@ export default function AccountPage() {
     return () => {
       isMounted = false
     }
-  }, [user?.id])
+  }, [user?.uid])
 
   const account = useMemo(() => {
     const metadata = user?.user_metadata ?? {}

@@ -1,13 +1,14 @@
-import { selectRows } from './databaseApi.js'
-import { SUPABASE_TABLES } from '../lib/supabase/tables.js'
+import { doc, getDoc } from 'firebase/firestore'
+import { requireDb } from '../lib/firebaseClient.js'
+import { COLLECTIONS } from '../lib/firebase/collections.js'
 
 export async function fetchMyProfile(userId) {
   if (!userId) return null
 
-  const { data } = await selectRows(SUPABASE_TABLES.profiles, {
-    filters: [{ column: 'id', value: userId }],
-    maybeSingle: true,
-  })
+  const db = requireDb()
+  const snapshot = await getDoc(doc(db, COLLECTIONS.profiles, userId))
 
-  return data
+  if (!snapshot.exists()) return null
+
+  return { id: snapshot.id, ...snapshot.data() }
 }

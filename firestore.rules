@@ -1,0 +1,143 @@
+rules_version = '2';
+
+// Port of the Supabase Row Level Security policies in supabase/migrations/.
+// Admin status is carried as a custom auth claim (set by the syncAdminClaim
+// Cloud Function from the admin_roles collection), which avoids a document
+// read on every rule evaluation.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    // Public can read active categories; admins manage them.
+    match /categories/{categoryId} {
+      allow read: if resource.data.is_active == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Public can read active products; admins manage them.
+    match /products/{productId} {
+      allow read: if resource.data.is_active == true || isAdmin();
+      allow write: if isAdmin();
+
+      // Public can read published reviews. Authenticated users may create their
+      // own, and edit them only while still unpublished.
+      match /reviews/{reviewId} {
+        allow read: if resource.data.is_published == true
+                    || isSelf(resource.data.user_id)
+                    || isAdmin();
+        allow create: if isSelf(request.resource.data.user_id)
+                      && request.resource.data.is_published == false;
+        allow update: if isSelf(resource.data.user_id)
+                      && resource.data.is_published == false
+                      && request.resource.data.is_published == false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Users read and write their own profile; admins read all.
+    match /profiles/{userId} {
+      allow read: if isSelf(userId) || isAdmin();
+      allow create, update: if isSelf(userId);
+      allow delete: if isAdmin();
+
+      // Cart and addresses are private to the owner.
+      match /cart_items/{itemId} {
+        allow read, write: if isSelf(userId);
+      }
+
+      match /addresses/{addressId} {
+        allow read, create, update: if isSelf(userId);
+        allow delete: if isSelf(userId);
+      }
+    }
+
+    // Orders are readable by their owner and by admins. Orders are created
+    // server-side by the checkout finalisation function (Admin SDK), so clients
+    // may not write them; admins may update status.
+    match /orders/{orderId} {
+      allow read: if isSelf(resource.data.user_id) || isAdmin();
+      allow create: if false;
+      allow update: if isAdmin();
+      allow delete: if false;
+
+      function parentOrder() {
+        return get(/databases/$(database)/documents/orders/$(orderId)).data;
+      }
+
+      function ownsParentOrder() {
+        return signedIn() && parentOrder().user_id == request.auth.uid;
+      }
+
+      match /order_items/{itemId} {
+        allow read: if ownsParentOrder() || isAdmin();
+        allow write: if false;
+      }
+
+      match /payments/{paymentId} {
+        allow read: if ownsParentOrder() || isAdmin();
+        allow write: if false;
+      }
+
+      match /shipments/{shipmentId} {
+        allow read: if ownsParentOrder() || isAdmin();
+        allow write: if false;
+      }
+
+      match /timeline_events/{eventId} {
+        allow read: if ownsParentOrder() || isAdmin();
+        allow write: if false;
+      }
+    }
+
+    // Anyone may submit a contact message; only admins may read or resolve them.
+    match /contact_messages/{messageId} {
+      allow create: if request.resource.data.keys().hasAll(['name', 'email', 'message'])
+                    && request.resource.data.status == 'open';
+      allow read, update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Coupons are admin-managed. Validation happens server-side at checkout, so
+    // clients never read the coupon table directly.
+    match /coupons/{couponId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Admin roles: readable and manageable only by existing admins. The
+    // syncAdminClaim function mirrors these documents into custom claims.
+    match /admin_roles/{userId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Server-only collections. The Admin SDK bypasses these rules; no client
+    // may touch them. Checkout sessions hold pre-payment state, and the event
+    // tables back webhook and email idempotency.
+    match /checkout_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    match /email_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /phonepe_webhook_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    // Deny anything not matched above.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

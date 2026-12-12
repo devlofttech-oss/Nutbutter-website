@@ -1,119 +1,110 @@
-import { requireSupabaseClient } from '../lib/supabaseClient.js'
-import { SUPABASE_TABLES } from '../lib/supabase/tables.js'
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore'
+import { requireDb } from '../lib/firebaseClient.js'
+import { COLLECTIONS } from '../lib/firebase/collections.js'
 import { normalizeProduct } from './productApi.js'
 
-const CART_COLUMNS = `
-  id,
-  user_id,
-  product_id,
-  variant_label,
-  quantity,
-  products:product_id (
-    id,
-    slug,
-    name,
-    category_id,
-    price,
-    sale_price,
-    rating,
-    reviews_count,
-    badge,
-    badge_style,
-    description,
-    image_url,
-    is_featured,
-    is_active,
-    stock_quantity,
-    created_at,
-    categories:category_id (
-      id,
-      name,
-      slug
-    )
-  )
-`
+/**
+ * Cart items live at profiles/{uid}/cart_items so the security rules can scope
+ * them to the owner by path, replacing the Supabase
+ * "Users can manage their cart" policy on auth.uid() = user_id.
+ *
+ * Firestore cannot join the product in, so each item's product document is
+ * fetched alongside and normalised into the same shape the UI expects.
+ */
+function cartCollection(db, userId) {
+  return collection(db, COLLECTIONS.profiles, userId, COLLECTIONS.cartItems)
+}
 
-function toCartItem(row) {
-  const product = normalizeProduct(row.products)
+function toCartItem(row, product) {
+  const normalized = normalizeProduct(product)
 
   return {
     id: row.id,
     productId: row.product_id,
-    name: product.name,
+    name: normalized?.name ?? row.product_name ?? '',
     variant: row.variant_label,
-    price: product.price,
+    price: normalized?.price ?? Number(row.unit_price ?? 0),
     quantity: row.quantity,
-    image: product.image,
-    product,
+    image: normalized?.image ?? null,
+    product: normalized,
   }
 }
 
 export async function fetchCartItems(userId) {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase
-    .from(SUPABASE_TABLES.cartItems)
-    .select(CART_COLUMNS)
-    .eq('user_id', userId)
-    .order('updated_at', { ascending: false })
+  if (!userId) return []
 
-  if (error) throw error
+  const db = requireDb()
+  const snapshot = await getDocs(query(cartCollection(db, userId), orderBy('updated_at', 'desc')))
+  const rows = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }))
 
-  return (data ?? []).map(toCartItem)
+  const items = await Promise.all(
+    rows.map(async (row) => {
+      const productSnap = await getDoc(doc(db, COLLECTIONS.products, row.product_id))
+      const product = productSnap.exists() ? { id: productSnap.id, ...productSnap.data() } : null
+
+      return toCartItem(row, product)
+    }),
+  )
+
+  return items.filter((item) => item.product)
 }
 
 export async function addCartItem(userId, productId, quantity = 1, variantLabel = '200g') {
-  const supabase = requireSupabaseClient()
-  const { data: existingItem, error: findError } = await supabase
-    .from(SUPABASE_TABLES.cartItems)
-    .select('id, quantity')
-    .eq('user_id', userId)
-    .eq('product_id', productId)
-    .eq('variant_label', variantLabel)
-    .maybeSingle()
+  const db = requireDb()
 
-  if (findError) throw findError
+  // One document per product+variant, so adding the same item twice increments
+  // rather than duplicating — the behaviour of the old unique constraint.
+  const itemId = `${productId}__${variantLabel}`
+  const itemRef = doc(cartCollection(db, userId), itemId)
+  const existing = await getDoc(itemRef)
 
-  if (existingItem) {
-    return updateCartItemQuantity(existingItem.id, existingItem.quantity + quantity)
-  }
+  const nextQuantity = existing.exists() ? Number(existing.data().quantity ?? 0) + quantity : quantity
 
-  const { data, error } = await supabase
-    .from(SUPABASE_TABLES.cartItems)
-    .insert({
+  await setDoc(
+    itemRef,
+    {
       user_id: userId,
       product_id: productId,
       variant_label: variantLabel,
-      quantity,
-    })
-    .select(CART_COLUMNS)
-    .single()
+      quantity: nextQuantity,
+      updated_at: serverTimestamp(),
+      ...(existing.exists() ? {} : { created_at: serverTimestamp() }),
+    },
+    { merge: true },
+  )
 
-  if (error) throw error
-
-  return toCartItem(data)
+  return { id: itemId, product_id: productId, quantity: nextQuantity, variant_label: variantLabel }
 }
 
-export async function updateCartItemQuantity(cartItemId, quantity) {
-  const supabase = requireSupabaseClient()
-  const { data, error } = await supabase
-    .from(SUPABASE_TABLES.cartItems)
-    .update({ quantity })
-    .eq('id', cartItemId)
-    .select(CART_COLUMNS)
-    .single()
+export async function updateCartItemQuantity(userId, cartItemId, quantity) {
+  const db = requireDb()
 
-  if (error) throw error
+  if (quantity <= 0) {
+    return removeCartItem(userId, cartItemId)
+  }
 
-  return toCartItem(data)
+  await updateDoc(doc(cartCollection(db, userId), cartItemId), {
+    quantity,
+    updated_at: serverTimestamp(),
+  })
+
+  return { id: cartItemId, quantity }
 }
 
-export async function removeCartItem(cartItemId) {
-  const supabase = requireSupabaseClient()
-  const { error } = await supabase
-    .from(SUPABASE_TABLES.cartItems)
-    .delete()
-    .eq('id', cartItemId)
+export async function removeCartItem(userId, cartItemId) {
+  const db = requireDb()
+  await deleteDoc(doc(cartCollection(db, userId), cartItemId))
 
-  if (error) throw error
+  return { id: cartItemId }
 }
-
